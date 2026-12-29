@@ -2,6 +2,8 @@
 
 Drop in a phone video and it is edited for you. Free, open source, no account. The video never leaves your device.
 
+**Use it now: https://abduljabbarmahar.github.io/video-coach/**
+
 ## What it does by itself
 
 - **Picture:** corrects the colour of the light, brightness and contrast for each shot, and makes faces bright enough.
