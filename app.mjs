@@ -513,8 +513,10 @@ $('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('ove
 $('drop').ondrop = (e) => { e.preventDefault(); $('drop').classList.remove('over'); openAll([...e.dataTransfer.files]); };
 if (!globalThis.VideoDecoder || !globalThis.VideoEncoder) say('This browser cannot edit video. Please use a new version of Chrome or Edge.');
 // The very first visit is without the helper that lets the AI use several processor cores, so open the page once more, unless somebody already began.
+let used = false; addEventListener('click', () => { used = true; }, true); // also while the window to choose a file is open
 navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
-  if (crossOriginIsolated || turn || sessionStorage.videoAgain) return;
+  if (crossOriginIsolated || turn || used || sessionStorage.videoAgain) return;
   sessionStorage.videoAgain = 1; location.reload();
 }).catch(() => {});
 globalThis.videoCoach = () => ({ v, s, extras }); // for looking inside from the browser's console
+if ($('file').files.length) $('file').onchange(); // somebody was faster than this page
