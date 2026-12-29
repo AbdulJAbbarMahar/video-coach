@@ -1,0 +1,11 @@
+{
+  "name": "Video Coach",
+  "short_name": "Video Coach",
+  "description": "Edits your video by itself. Free, and your video never leaves your device.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#17181c",
+  "theme_color": "#17181c",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

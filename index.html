@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The page may only fetch from itself and from where the AI files are kept. This also stops the usage log that MediaPipe would send to Google. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://storage.googleapis.com/mediapipe-models/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Coach</title>
+<meta name="description" content="Edits your video by itself: colour, shake, voice and captions. Free, and your video never leaves your device.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><meta name="theme-color" content="#17181c">
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 1200px; margin: auto; padding: 16px; background: #17181c; color: #eee; }
+  h1 { margin: 0; } h2 { font-size: 18px; margin: 18px 0 6px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 24px; align-items: start; }
+  canvas { max-width: 100%; max-height: 66vh; border-radius: 8px; display: block; margin: auto; background: #000; }
+  li { list-style: none; background: #23252b; border-radius: 8px; padding: 10px; margin: 8px 0; } ul { padding: 0; margin: 0; } small { display: block; color: #b9bcc6; }
+  button, .open, .pic, select, input[type=text], input[type=number] { font: inherit; padding: 8px 14px; margin: 4px 4px 4px 0; border-radius: 8px; border: 1px solid #555b68; background: #2c2f37; color: #eee; }
+  button, .open, .pic { cursor: pointer; } button:disabled { opacity: .5; cursor: default; } input[type=number] { width: 90px; }
+  .main, .open { background: #ffd166; color: #1b1b1b; border-color: #ffd166; font-weight: 600; } [aria-pressed=true] { border-color: #ffd166; box-shadow: 0 0 0 1px #ffd166; }
+  .open, .pic { display: inline-flex; align-items: center; } .open input, .pic input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  :focus-visible, .open:focus-within, .pic:focus-within { outline: 3px solid #7cc4ff; outline-offset: 2px; }
+  #drop { border: 2px dashed #555b68; border-radius: 12px; padding: 20px; text-align: center; margin: 14px 0; } #drop.over { border-color: #ffd166; }
+  details { background: #1d1f24; border-radius: 10px; padding: 10px 14px; margin: 14px 0; } summary { cursor: pointer; font-weight: 600; }
+  .slider { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; } .check { display: block; padding: 4px 0; }
+  .bar { display: flex; gap: 8px; align-items: center; margin: 8px 0; } .bar input { flex: 1; min-width: 60px; } progress { width: 100%; }
+  #lines label { display: grid; grid-template-columns: 56px 1fr; align-items: center; } #lines { max-height: 340px; overflow: auto; }
+  @media (pointer: coarse), (max-width: 600px) { button, select, .open, .pic, input[type=range] { min-height: 44px; } input[type=checkbox] { width: 24px; height: 24px; } }
+</style>
+</head>
+<body>
+<h1>Video Coach</h1>
+<div id="drop">
+  <p>Drop a video here. It gets edited for you: colour, shake, voice and captions. Your video never leaves your device.</p>
+  <label class="open">Choose a video <input type="file" id="file" accept="video/*,.mov,.mkv"></label>
+  <p><small>Best with clips up to about 2 minutes. The first video takes longer, because about 200 MB of AI is downloaded once.</small></p>
+</div>
+<p id="status" role="status"></p><progress id="progress" max="1" hidden></progress>
+<main id="work" hidden>
+  <div class="cols">
+    <section>
+      <canvas id="view" aria-label="Your edited video"></canvas>
+      <div class="bar"><button id="play" aria-label="Play">Play</button><input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Position"><span id="clock">0:00</span></div>
+      <button id="before" aria-pressed="false">Show the original</button>
+      <button id="save" class="main">Save video</button><button id="stop" hidden>Stop</button>
+      <label>Size <select id="size"><option value="">Same as the video</option><option value="1080">1080p</option><option value="720">720p, small file</option></select></label>
+    </section>
+    <section><h2>What was done, and why</h2><ul id="steps"></ul></section>
+  </div>
+  <details open><summary>Colour</summary>
+    <div id="looks"></div>
+    <label class="slider"><span>Strength</span><input type="range" id="amount" min="0" max="150"><output></output></label>
+    <label class="slider"><span>Brightness</span><input type="range" id="bright" min="-50" max="50"><output></output></label>
+    <label class="slider"><span>Warmth</span><input type="range" id="warm" min="-40" max="40"><output></output></label>
+    <label class="slider"><span>Contrast</span><input type="range" id="contrast" min="-50" max="50"><output></output></label>
+    <label class="slider"><span>Colour</span><input type="range" id="vivid" min="-100" max="60"><output></output></label>
+    <label class="slider"><span>Grain removal</span><input type="range" id="grainless" min="0" max="100"><output></output></label>
+    <label class="slider"><span>Sharpness</span><input type="range" id="sharp" min="0" max="100"><output></output></label>
+    <label class="pic">Use a LUT file (.cube) <input type="file" id="cube" accept=".cube"></label><button id="noCube" hidden>Remove the LUT</button>
+    <label class="slider"><span>LUT strength</span><input type="range" id="cubeAmount" min="0" max="100"><output></output></label>
+  </details>
+  <details open><summary>Captions</summary>
+    <label>Style <select id="style"><option value="">None</option><option value="clean">Simple</option><option value="bold">Big, with the spoken word in colour</option></select></label>
+    <label>Spoken language <select id="language"><option value="">Found by itself</option></select></label>
+    <label>Quality <select id="quality"><option value="auto">Chosen by itself</option><option value="base">Normal (80 MB once)</option><option value="small">Better, slower (250 MB once)</option></select></label>
+    <label class="check"><input type="checkbox" id="english"> Translate to English</label>
+    <label class="slider"><span>Text size</span><input type="range" id="letters" min="60" max="160"><output></output></label>
+    <label class="slider"><span>Move up</span><input type="range" id="place" min="-8" max="60"><output></output></label>
+    <button id="srt">Download as a subtitle file (.srt)</button>
+    <p><small>Correct a word here and the video follows. Empty a line to remove it.</small></p><div id="lines"></div>
+  </details>
+  <details><summary>Sound</summary>
+    <label class="slider"><span>Clean the voice</span><input type="range" id="voice" min="0" max="100"><output></output></label>
+    <label class="check"><input type="checkbox" id="louder"> Even out the volume</label>
+    <label class="pic">Add music <input type="file" id="music" accept="audio/*"></label><button id="noMusic" hidden>Remove the music</button>
+    <label class="slider"><span>Music volume</span><input type="range" id="musicLevel" min="0" max="100"><output></output></label>
+    <p><small>Only use music you are allowed to use. It gets quieter while somebody speaks.</small></p>
+  </details>
+  <details><summary>Shake, shape and cutting</summary>
+    <label class="check"><input type="checkbox" id="steady"> Steady the picture</label>
+    <label>Shape <select id="shape"><option value="">Same as the video</option><option value="0.5625">Phone, 9:16 (TikTok, Reels, Shorts)</option><option value="0.8">Instagram post, 4:5</option><option value="1">Square, 1:1</option><option value="1.7778">Wide, 16:9 (YouTube)</option></select></label>
+    <label class="check"><input type="checkbox" id="pauses"> Cut out long pauses <span id="pauseText"></span></label>
+    <label>Start <input type="number" id="from" min="0" step="0.1"></label><label>End <input type="number" id="to" min="0" step="0.1"></label>
+  </details>
+</main>
+<script src="coach.js"></script><script src="autopilot.js"></script><script src="expert.js"></script><script type="module" src="app.mjs"></script>
+</body>
+</html>
