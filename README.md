@@ -11,16 +11,19 @@ Drop in a phone video and it is edited for you. Free, open source, no account. T
 - **Voice:** removes background noise, evens out loud and quiet parts, and sets the volume the big apps use (−14 LUFS).
 - **Captions:** writes down what is said, in about 30 languages, or translates it to English.
 - **Cutting:** removes black or wild starts and ends, and long pauses when somebody talks to the camera.
+- **Several clips:** choose clips and photos together and they become one film, in the order they were taken. You can change the order.
 - **Flicker and grain:** evened out when they are there.
 
-The page says what was changed and why. You can change everything: looks, sliders, your own LUT file (.cube), caption style and words, music that gets quieter under speech, and shapes for TikTok, Instagram and YouTube that follow the face.
+With one choice it also makes a short film of the best 15, 30 or 60 seconds, with cuts on the beat of your music, a title and a cover picture. Or cut the video by its text: press "Cut out" next to a sentence and picture and sound go with it.
+
+The page says what was changed and why. You can change everything: looks, sliders, your own LUT file (.cube), caption style and words, music that gets quieter under speech, and shapes for TikTok, Instagram and YouTube that follow the face or keep the whole picture with soft edges. Your last video is kept in the browser, so you can continue later.
 
 ## Good to know
 
 - Use a new version of Chrome or Edge. Clips up to about 2 minutes work best.
 - The first video takes longer: about 200 MB of AI is downloaded once. For speech that is hard to understand a better model (250 MB) is fetched too.
 - It cannot repair a blurry picture, and noisy speech can give wrong words. Read the captions once before you post.
-- It edits one clip at a time.
+- What is still missing: [GAPS.md](GAPS.md).
 
 ## Run it yourself
 

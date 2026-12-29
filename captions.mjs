@@ -52,7 +52,18 @@ export function newTime(keep, t) {
   for (const [from, to] of keep) { if (t < from) return null; if (t <= to) return at + t - from; at += to - from; }
   return null;
 }
+// The stretches that are in both lists.
+export const overlap = (a, b) => a.flatMap(([from, to]) => b.map(([x, y]) => [Math.max(from, x), Math.min(to, y)])).filter(([x, y]) => y - x > 0.05);
 export const lengthOf = (keep) => keep.reduce((sum, [a, b]) => sum + b - a, 0);
+
+// Take the stretches in cuts out of keep.
+export const without = (keep, cuts) => cuts.reduce((list, [a, b]) => list.flatMap(([from, to]) => (b <= from || a >= to ? [[from, to]] : [[from, a], [b, to]].filter(([x, y]) => y - x > 0.05))), keep);
+// Where "um" is said, or the same word twice in a row. Only sounds that are not a real word in some other language.
+const FILLER = /^(u+h*m+|u+h+|e+rm+|h+m+|mhm+|ä+h*m*|e+uh+|ehm+)$/i;
+export function fillers(words) {
+  const bare = words.map((w) => w.text.toLowerCase().replace(/[^\p{L}\p{N}']/gu, ''));
+  return words.flatMap((w, i) => (FILLER.test(bare[i]) || (bare[i] && bare[i] === bare[i + 1] && !/[,.!?]$/.test(w.text) && words[i + 1].from - w.from < 0.7) ? [[w.from, Math.min(words[i + 1]?.from ?? w.to, w.to + 0.3)]] : []));
+}
 
 // Remove long silences inside [start, end]. A little air stays on both sides, so words are not clipped.
 export function withoutPauses(pauses, start, end, { longest = 0.9, air = 0.2 } = {}) {

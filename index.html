@@ -23,7 +23,7 @@
   details { background: #1d1f24; border-radius: 10px; padding: 10px 14px; margin: 14px 0; } summary { cursor: pointer; font-weight: 600; }
   .slider { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; } .check { display: block; padding: 4px 0; }
   .bar { display: flex; gap: 8px; align-items: center; margin: 8px 0; } .bar input { flex: 1; min-width: 60px; } progress { width: 100%; }
-  #lines label { display: grid; grid-template-columns: 56px 1fr; align-items: center; } #lines { max-height: 340px; overflow: auto; }
+  #lines label { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 6px; align-items: center; } #lines { max-height: 340px; overflow: auto; } #lines input { min-width: 0; width: 100%; box-sizing: border-box; } #lines button { white-space: nowrap; margin: 0; padding: 8px 10px; } #lines .gone input { text-decoration: line-through; opacity: .55; }
   @media (pointer: coarse), (max-width: 600px) { button, select, .open, .pic, input[type=range] { min-height: 44px; } input[type=checkbox] { width: 24px; height: 24px; } }
 </style>
 </head>
@@ -31,7 +31,9 @@
 <h1>Video Coach</h1>
 <div id="drop">
   <p>Drop a video here. It gets edited for you: colour, shake, voice and captions. Your video never leaves your device.</p>
-  <label class="open">Choose a video <input type="file" id="file" accept="video/*,.mov,.mkv"></label>
+  <label class="open">Choose a video <input type="file" id="file" accept="video/*,.mov,.mkv,image/*" multiple></label>
+  <p><small>Choose several clips, or clips and photos, and they become one film.</small></p>
+  <div id="last" hidden><button id="resume">Continue with your last video</button><button id="forget">Forget it</button><small>It is kept in this browser only, on this device.</small></div>
   <p><small>Best with clips up to about 2 minutes. The first video takes longer, because about 200 MB of AI is downloaded once.</small></p>
 </div>
 <p id="status" role="status"></p><progress id="progress" max="1" hidden></progress>
@@ -43,9 +45,15 @@
       <button id="before" aria-pressed="false">Show the original</button>
       <button id="save" class="main">Save video</button><button id="stop" hidden>Stop</button>
       <label>Size <select id="size"><option value="">Same as the video</option><option value="1080">1080p</option><option value="720">720p, small file</option></select></label>
+      <label>Length <select id="short"><option value="">Everything</option><option value="15">Best 15 seconds</option><option value="30">Best 30 seconds</option><option value="60">Best 60 seconds</option></select></label>
+      <button id="cover">Save a cover picture</button>
+      <p><small id="long"></small></p>
     </section>
     <section><h2>What was done, and why</h2><ul id="steps"></ul></section>
   </div>
+  <details id="clips" open hidden><summary>Clips</summary>
+    <p><small>In the order they were filmed. Change it here if it is wrong.</small></p><ul id="clipList"></ul><button id="again" class="main" hidden>Make the film again like this</button>
+  </details>
   <details open><summary>Colour</summary>
     <div id="looks"></div>
     <label class="slider"><span>Strength</span><input type="range" id="amount" min="0" max="150"><output></output></label>
@@ -58,7 +66,8 @@
     <label class="pic">Use a LUT file (.cube) <input type="file" id="cube" accept=".cube"></label><button id="noCube" hidden>Remove the LUT</button>
     <label class="slider"><span>LUT strength</span><input type="range" id="cubeAmount" min="0" max="100"><output></output></label>
   </details>
-  <details open><summary>Captions</summary>
+  <details open><summary>Title and captions</summary>
+    <label>Title at the start <input type="text" id="title" maxlength="80" dir="auto"></label><br>
     <label>Style <select id="style"><option value="">None</option><option value="clean">Simple</option><option value="bold">Big, with the spoken word in colour</option></select></label>
     <label>Spoken language <select id="language"><option value="">Found by itself</option></select></label>
     <label>Quality <select id="quality"><option value="auto">Chosen by itself</option><option value="base">Normal (80 MB once)</option><option value="small">Better, slower (250 MB once)</option></select></label>
@@ -66,19 +75,21 @@
     <label class="slider"><span>Text size</span><input type="range" id="letters" min="60" max="160"><output></output></label>
     <label class="slider"><span>Move up</span><input type="range" id="place" min="-8" max="60"><output></output></label>
     <button id="srt">Download as a subtitle file (.srt)</button>
-    <p><small>Correct a word here and the video follows. Empty a line to remove it.</small></p><div id="lines"></div>
+    <p><small>Correct a word here and the video follows. Empty a line to hide its text. "Cut out" removes that part from the video, picture and sound.</small></p><div id="lines"></div>
   </details>
   <details><summary>Sound</summary>
     <label class="slider"><span>Clean the voice</span><input type="range" id="voice" min="0" max="100"><output></output></label>
     <label class="check"><input type="checkbox" id="louder"> Even out the volume</label>
     <label class="pic">Add music <input type="file" id="music" accept="audio/*"></label><button id="noMusic" hidden>Remove the music</button>
     <label class="slider"><span>Music volume</span><input type="range" id="musicLevel" min="0" max="100"><output></output></label>
-    <p><small>Only use music you are allowed to use. It gets quieter while somebody speaks.</small></p>
+    <p><small>Only use music you are allowed to use. It gets quieter while somebody speaks. If you choose "Best 15 seconds" or another length, the cuts follow its beat.</small></p>
   </details>
   <details><summary>Shake, shape and cutting</summary>
     <label class="check"><input type="checkbox" id="steady"> Steady the picture</label>
     <label>Shape <select id="shape"><option value="">Same as the video</option><option value="0.5625">Phone, 9:16 (TikTok, Reels, Shorts)</option><option value="0.8">Instagram post, 4:5</option><option value="1">Square, 1:1</option><option value="1.7778">Wide, 16:9 (YouTube)</option></select></label>
+    <label class="check"><input type="checkbox" id="whole"> Show the whole picture, with soft edges around it</label>
     <label class="check"><input type="checkbox" id="pauses"> Cut out long pauses <span id="pauseText"></span></label>
+    <label class="check"><input type="checkbox" id="fillers"> Cut out "um" and doubled words <span id="fillerText"></span></label>
     <label>Start <input type="number" id="from" min="0" step="0.1"></label><label>End <input type="number" id="to" min="0" step="0.1"></label>
   </details>
 </main>

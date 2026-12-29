@@ -191,7 +191,7 @@ export function limit(channels, ceiling = -1.5) {
 
 const GOAL = -14; // what YouTube, TikTok and Instagram play at
 // original = [left, right?]; clean = cleaned voice or null; kind 'voice' or 'other' (music, nature, engines). Returns the finished channels.
-export function finish(original, { clean, on, kind, strength = 1, music, musicLevel = 0.5, goal = GOAL }) {
+export function finish(original, { clean, on, kind, strength = 1, goal = GOAL }) {
   let x = original, before = loudness(original);
   if (kind === 'voice') {
     if (clean && strength) { // a little of the room stays, or the voice sounds cut out
@@ -207,17 +207,40 @@ export function finish(original, { clean, on, kind, strength = 1, music, musicLe
   }
   const now = loudness(x), wish = Number.isFinite(now) ? clamp(goal - now, -20, kind === 'voice' ? 30 : 12) : 0;
   x = x.map((c) => c.map((v) => v * fromDb(wish)));
-  if (music) x = under(x, music, kind === 'voice' ? on : null, musicLevel);
   return { channels: limit(x), before, after: loudness(limit(x)) };
 }
 
-// Put music under the sound. It gets quieter while somebody speaks and comes back in the pauses. music = channels, repeated if too short.
-export function under(x, music, on, amount) {
-  const n = x[0].length, m0 = loudness(music), base = Number.isFinite(m0) ? -16 - m0 + (amount - 1) * 24 : 0, gains = new Float32Array(Math.ceil(n / 960) + 1);
+// Music for a finished video of n samples. It gets quieter while somebody speaks and comes back in the pauses. music = channels, repeated if too short.
+export function musicBed(n, music, on, amount) {
+  const m0 = loudness(music), base = Number.isFinite(m0) ? -16 - m0 + (amount - 1) * 24 : 0, gains = new Float32Array(Math.ceil(n / 960) + 1);
   let g = base, talk = 0;
   for (let i = 0; i < gains.length; i++) { if (on?.[i] || on?.[i + 10]) talk = 25; else talk--; const want = base - (talk > 0 ? 10 : 0); g += (want - g) * (want < g ? 0.15 : 0.04); gains[i] = g; }
   const fade = Math.min(n / 4, RATE * 2), long = music[0].length;
-  return (x.length === 1 && music.length > 1 ? [x[0], x[0]] : x).map((c, k) => { const track = music[k] ?? music[0]; return ramp(Float32Array.from(c, (_, i) => track[i % long] * Math.min(1, i / 4800, (n - i) / fade)), gains, 960).map((v, i) => v + c[i]); });
+  return music.map((track) => ramp(Float32Array.from({ length: n }, (_, i) => track[i % long] * Math.min(1, i / 480, (n - i) / fade)), gains, 960));
+}
+// Sound and music together, never too loud. Either may be missing.
+export function together(x, bed) {
+  if (!x || !bed) return x ?? bed;
+  return limit(Array.from({ length: Math.max(x.length, bed.length) }, (_, c) => { const a = x[c] ?? x[0], b = bed[c] ?? bed[0]; return a.map((v, i) => v + b[i]); }));
+}
+
+// The beat of a piece of music: { period, first } in seconds, or null when there is no clear one.
+export function beats(channels) {
+  const x = channels[0].subarray(0, RATE * 60), hop = RATE / 100, level = levels(x, hop), rise = new Float32Array(level.length);
+  for (let i = 1; i < level.length; i++) rise[i] = Math.max(0, Math.max(-50, level[i]) - Math.max(-50, level[i - 1]));
+  const mean = rise.reduce((a, b) => a + b, 0) / rise.length; for (let i = 0; i < rise.length; i++) rise[i] -= mean;
+  const same = (lag) => { let s = 0; for (let i = 0; i + lag < rise.length; i++) s += rise[i] * (rise[i + lag] + 0.5 * ((rise[i + lag - 1] ?? 0) + (rise[i + lag + 1] ?? 0))); return s / (rise.length - lag); }, whole = same(0);
+  if (rise.length < 400 || !(whole > 0.5)) return null; // too short, or nothing in it gets louder
+  let lag = 0, best = 0;
+  for (let l = 33; l <= 100; l++) { const s = (same(l) + same(2 * l) + same(4 * l)) * Math.exp(-0.5 * (Math.log2(l / 52) / 0.9) ** 2); if (s > best) { best = s; lag = l; } } // people tap along at about 115 a minute
+  if (best < whole * 0.25) return null;
+  // The distance over 8 beats gives the length of one beat more exactly.
+  let far = lag * 8, top = -Infinity;
+  for (let l = lag * 8 - 6; l <= lag * 8 + 6 && l < rise.length / 2; l++) { const s = same(l); if (s > top) { top = s; far = l; } }
+  const period = far / 8;
+  let first = 0; top = -Infinity;
+  for (let o = 0; o < period; o++) { let s = 0; for (let t = o; t < rise.length; t += period) s += rise[Math.round(t)] ?? 0; if (s > top) { top = s; first = o; } }
+  return { period: period / 100, first: first / 100 };
 }
 
 // Only the kept parts, joined with 10 ms fades so cuts do not click. keep = [[from, to]] in seconds.

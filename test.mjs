@@ -35,6 +35,17 @@ assert.strictEqual(M.evenLight(Array.from({ length: 90 }, (_, i) => 100 + i / 3)
 const times = Array.from({ length: 90 }, (_, i) => i / 30), aim = M.framing([{ t: 0, x: 0.3 }, { t: 1, x: 0.32 }, { t: 2, x: 0.8 }], times, [0]);
 near(aim[5], 0.3, 0.02, 'follows the face'); near(aim[89], 0.8, 0.1, 'follows the face when it moves');
 
+// ---- The best moments.
+const film = Array.from({ length: 1800 }, (_, i) => i / 30), rate = Float32Array.from(film, (t) => (t > 12 && t < 16 ? 1 : 0.4)), spans = [[0, 20], [20, 40], [40, 60]], best = M.bestMoments(rate, film, spans, 15);
+near(T.lengthOf(best), 15, 2, 'length of the short film'); assert.ok(best.some(([a, b]) => a >= 11.5 && b <= 16.5), 'the good part is in it');
+assert.ok(spans.every(([a, b]) => best.some((p) => p[0] >= a && p[1] <= b)), 'something of every shot'); assert.ok(best.every((p, i) => !i || p[0] > best[i - 1][1]));
+let cutAt = 0; for (const [a, b] of M.bestMoments(rate, film, spans, 15, { beat: { period: 0.5, first: 0.2 } })) { cutAt += b - a; near((cutAt - 0.2) % 0.5 < 0.25 ? (cutAt - 0.2) % 0.5 : 0.5 - ((cutAt - 0.2) % 0.5), 0, 0.01, 'cut on the beat'); }
+near(T.lengthOf(M.bestMoments(rate, film, [[0, 7], [10, 14], [20, 27]], 15, { beat: { period: 0.545, first: 0.3 } })), 15, 1.5, 'long enough when there is little to choose from');
+assert.deepStrictEqual(M.bestMoments(rate, film, [[0, 10]], 15), [[0, 10]], 'a short video stays whole');
+const rated = M.rateFrames([0, 1, 2].map((t) => ({ t, light: 100, move: 0, crisp: t === 1 ? 2 : 9 })), [0], [{ t: 2, size: 0.3 }], 1);
+assert.ok(rated[1] < rated[0] && rated[0] < rated[2], 'sharp beats blurred, a face beats none');
+assert.deepStrictEqual(T.overlap([[0, 5], [6, 9]], [[1, 7]]), [[1, 5], [6, 7]]);
+
 // ---- Sound.
 const second = S.RATE, tone = (f, a, n = second * 4) => Float32Array.from({ length: n }, (_, i) => a * Math.sin((2 * Math.PI * f * i) / second));
 assert.strictEqual(S.bandWidths().reduce((a, b) => a + b), 481);
@@ -52,6 +63,12 @@ const talk = Float32Array.from({ length: second * 6 }, (_, i) => (i > second * 2
 near(sp.pauses[0][0], 2.5, 0.25, 'pause start'); near(sp.pauses[0][1], 4, 0.25, 'pause end');
 near(S.finish([talk], { clean: talk, on: sp.on, kind: 'voice' }).after, -14, 1.5, 'finished loudness');
 assert.ok(S.finish([talk.map((v) => v / 100)], { kind: 'other' }).after < -40, 'near silence is not blown up');
+// A drum at 100 beats a minute, starting after 0.25 s, with noise around it.
+const drum = Float32Array.from({ length: second * 20 }, (_, i) => { const t = (i / second - 0.25 + 60) % 0.6; return 0.01 * Math.sin(i * i) + (t < 0.08 ? 0.6 * Math.sin(i * 0.03) * (1 - t / 0.08) : 0); }), beat = S.beats([drum]);
+near(beat.period, 0.6, 0.003, 'time between beats'); near(beat.first, 0.25, 0.03, 'first beat');
+assert.strictEqual(S.beats([Float32Array.from({ length: second * 10 }, (_, i) => 0.2 * Math.sin(i * 0.05))]), null, 'a steady tone has no beat');
+const under = S.musicBed(second * 4, [tone(300, 0.3, second)], Uint8Array.from({ length: 200 }, (_, i) => (i > 100 ? 1 : 0)), 1), strong = (f, t) => Math.max(...f.subarray(second * t, second * (t + 0.5)));
+assert.ok(strong(under[0], 1) > 2 * strong(under[0], 2.4), 'music steps back for speech'); assert.strictEqual(S.together([talk, talk], [talk]).length, 2);
 assert.strictEqual(S.cutSound([x], [[0, 0.1], [0.2, 0.3]])[0].length, 9600);
 
 // ---- Captions.
@@ -69,4 +86,6 @@ near(T.newTime(keep, 4), 2.4, 1e-9, 'time after a cut'); assert.strictEqual(T.ne
 assert.match(T.toSrt([{ from: 4, to: 5, text: 'Hi' }], keep), /^1\n00:00:02,400 --> 00:00:03,400\nHi\n/);
 const cube = 'TITLE "x"\nLUT_3D_SIZE 2\n' + Array.from({ length: 8 }, (_, i) => `${i & 1} ${(i >> 1) & 1} ${i >> 2}`).join('\n');
 assert.strictEqual(T.readCube(cube).data[3], 1); assert.throws(() => T.readCube('LUT_3D_SIZE 2\n0 0 0'));
+assert.deepStrictEqual(T.without([[0, 5], [6, 9]], [[1, 2], [4, 7]]), [[0, 1], [2, 4], [7, 9]]);
+{ const w = (text, from) => ({ text, from, to: from + 0.2 }); assert.deepStrictEqual(T.fillers([w('Um,', 0), w('I', 1), w('went', 1.3), w('the', 2), w('the', 2.3), w('sea.', 2.6), w('Very', 3), w('very', 5)]).map(([a]) => a), [0, 2]); }
 console.log('all checks passed');

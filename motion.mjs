@@ -223,3 +223,70 @@ export function framing(faces, times, starts) {
   });
   return out;
 }
+
+// How crisp a small grey picture is. A frame blurred by movement scores lower than its neighbours.
+export function crispness({ w, h, d }) {
+  let sum = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1, k = y * w + 1; x < w - 1; x++, k++) sum += Math.abs(4 * d[k] - d[k - 1] - d[k + 1] - d[k - w] - d[k + w]);
+  return sum / (w * h);
+}
+
+// How good every frame is to look at, 0 to 1: crisp, camera calm, somebody in it, something to hear. frames = [{ t, light, move, crisp }]; loud(t) = 0 to 1.
+export function rateFrames(frames, starts, faces, fps, loud = () => 0) {
+  const out = new Float32Array(frames.length);
+  let k = 0;
+  starts.forEach((from, n) => {
+    const to = starts[n + 1] ?? frames.length, best = frames.slice(from, to).map((f) => f.crisp).sort((a, b) => a - b)[Math.floor((to - from) * 0.9)] || 1;
+    for (let i = from; i < to; i++) {
+      const f = frames[i];
+      while (k < faces.length - 1 && Math.abs(faces[k + 1].t - f.t) <= Math.abs(faces[k].t - f.t)) k++;
+      const face = faces[k] && Math.abs(faces[k].t - f.t) < 0.6 ? Math.min(1, faces[k].size / 0.12) : 0;
+      out[i] = (f.light < 12 || f.light > 245 ? 0.2 : 1) * (0.4 * Math.min(1, f.crisp / best) + 0.25 * (1 - Math.min(1, (f.move * fps) / 0.5)) + 0.2 * face + 0.15 * loud(f.t));
+    }
+  });
+  return out;
+}
+
+// The best moments, together about `seconds` long, in the order they were filmed. spans = [[from, to]] = usable part of every shot.
+// beat = { period, first }: every cut then falls on a beat of the music. pauses: moments with talking start and end between words.
+export function bestMoments(rate, times, spans, seconds, { beat, pauses } = {}) {
+  spans = spans.filter(([a, b]) => b - a >= 0.8);
+  const all = spans.reduce((sum, [a, b]) => sum + b - a, 0);
+  if (!all || all <= seconds) return spans;
+  const sums = new Float64Array(rate.length + 1); rate.forEach((v, i) => { sums[i + 1] = sums[i] + v; });
+  const index = (t) => { let lo = 0, hi = times.length; while (lo < hi) { const m = (lo + hi) >> 1; if (times[m] < t) lo = m + 1; else hi = m; } return lo; };
+  const mean = (a, b) => { const i = index(a), j = Math.max(i + 1, index(b)); return (sums[Math.min(j, rate.length)] - sums[i]) / (j - i); };
+  // About 3 seconds each; with music a whole number of bars (4 beats), or of beats when the shot is shorter.
+  const wish = beat ? beat.period * 4 * Math.max(1, Math.round(3 / beat.period / 4)) : Math.min(3, Math.max(2, seconds / 5)), taken = [];
+  for (let total = 0; total < seconds - wish * 0.4;) {
+    let top = null;
+    spans.forEach(([a, b], n) => {
+      const long = beat ? Math.min(wish, Math.floor((b - a) / beat.period) * beat.period) : Math.min(wish, b - a), mine = taken.filter((p) => p.n === n);
+      if (long < 0.7) return;
+      for (let t = a; t + long <= b + 1e-6; t += 0.25) {
+        if (mine.some((p) => t < p.to + 1 && t + long > p.from - 1)) continue;
+        const score = mean(t, t + long) - 0.3 * mine.length; // rather something new than more of the same
+        if (!top || score > top.score) top = { n, from: t, to: t + long, score };
+      }
+    });
+    if (top) { taken.push(top); total += top.to - top.from; continue; }
+    // No room for more pieces: let the ones there are run on, a beat or a second at a time.
+    const more = beat?.period ?? 1; let grow = null;
+    for (const p of taken) for (const [from, to] of [[p.from, p.to + more], [p.from - more, p.to]]) {
+      if (from < spans[p.n][0] || to > spans[p.n][1] || taken.some((q) => q !== p && from < q.to + 0.5 && to > q.from - 0.5)) continue;
+      const score = mean(from, to); if (!grow || score > grow.score) grow = { p, from, to, score };
+    }
+    if (!grow) break;
+    Object.assign(grow.p, { from: grow.from, to: grow.to }); total += more;
+  }
+  taken.sort((p, q) => p.from - q.from);
+  if (beat && taken.length) { const p = taken[0], extra = beat.first % beat.period, [a, b] = spans[p.n]; if (p.from - extra >= a) p.from -= extra; else if (p.to + extra <= b && !(taken[1]?.from < p.to + extra)) p.to += extra; }
+  if (pauses) for (const p of taken) {
+    const before = pauses.findLast(([, b]) => b <= p.from + 0.3), after = pauses.find(([a]) => a >= p.to - 0.3), [a, b] = spans[p.n];
+    if (before && p.from - before[1] < 2.5) p.from = Math.max(a, before[1] - 0.15);
+    if (after && after[0] - p.to < 3) p.to = Math.min(b, after[0] + 0.2);
+  }
+  const out = [];
+  for (const { from, to } of taken) if (out.length && from < out.at(-1)[1] + 0.05) out.at(-1)[1] = Math.max(to, out.at(-1)[1]); else out.push([from, to]);
+  return out;
+}

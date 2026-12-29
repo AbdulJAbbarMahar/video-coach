@@ -6,12 +6,17 @@ precision highp float; precision highp sampler3D; in vec2 at; out vec4 color;
 float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
 `;
 // First: move the frame into place (steady, crop), and take out grain by comparing with neighbours and with the frame before.
-const PLACE = HEAD + `uniform sampler2D frame, last; uniform vec4 move; uniform vec3 crop; uniform vec2 size, step1; uniform float clean, again, light, shape;
+const PLACE = HEAD + `uniform sampler2D frame, last; uniform vec4 move; uniform vec3 crop; uniform vec2 size, step1; uniform float clean, again, light, shape; uniform vec2 whole;
 vec2 source(vec2 q) { // same as sourceOf() in motion.mjs
   vec2 d = vec2(crop.x + (q.x - .5) * crop.y, (q.y - .5) * crop.z) - move.xy; float c = cos(move.z), s = sin(move.z), k = exp(-move.w);
   vec2 m = vec2(c * d.x + s * d.y, c * d.y - s * d.x) * k; return vec2(m.x + .5, m.y / shape + .5); }
 void main() {
-  vec2 q = vec2(at.x, 1. - at.y), uv = source(q); vec3 c = texture(frame, uv).rgb;
+  vec2 q = vec2(at.x, 1. - at.y), out1 = (q - .5) * whole;
+  if (max(abs(out1.x), abs(out1.y)) > .5) { // outside the frame: a soft, darker copy of it that fills the screen
+    vec2 b = (q - .5) * whole / max(whole.x, whole.y) + .5; vec3 sum = vec3(0.); float total = 0.;
+    for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) { float w = exp(-float(x * x + y * y) / 6.); sum += textureLod(frame, b + vec2(x, y) * vec2(.022 * shape, .022), 5.).rgb * w; total += w; }
+    color = vec4(sum / total * .7 * light, 1.); return; }
+  q = out1 + .5; vec2 uv = source(q); vec3 c = texture(frame, uv).rgb;
   if (clean > 0.) {
     vec3 sum = c, near = c; float total = 1., l = lum(c), limit = .02 + .07 * clean;
     for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) if (x != 0 || y != 0) {
@@ -84,10 +89,11 @@ export function painter(canvas) {
       const { width: w, height: h } = canvas, m = look.move ?? { x: 0, y: 0, a: 0, s: 0 }, shape = sh / sw, z = look.zoom ?? 1, [cw, ch] = look.cut ?? [1, 1];
       gl.viewport(0, 0, w, h);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, frame); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      const [ww, wh] = look.whole ?? [1, 1], soft = ww > 1 || wh > 1; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, soft ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (soft) gl.generateMipmap(gl.TEXTURE_2D);
       const { names: a } = place, before = now; now = 1 - now;
       gl.useProgram(place.made); gl.bindFramebuffer(gl.FRAMEBUFFER, frames[now]); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, stores[before]);
       gl.uniform1i(a.frame, 0); gl.uniform1i(a.last, 3); gl.uniform4f(a.move, m.x, m.y, m.a, m.s); gl.uniform3f(a.crop, (look.x ?? 0) / z, cw / z, (ch * shape) / z);
-      gl.uniform2f(a.step1, 1 / sw, 1 / sh); gl.uniform1f(a.clean, look.clean ?? 0); gl.uniform1f(a.light, look.light ?? 1); gl.uniform1f(a.shape, shape);
+      gl.uniform2f(a.step1, 1 / sw, 1 / sh); gl.uniform1f(a.clean, look.clean ?? 0); gl.uniform1f(a.light, look.light ?? 1); gl.uniform1f(a.shape, shape); gl.uniform2f(a.whole, ww, wh);
       const gap = look.time - lastTime; gl.uniform1f(a.again, gap > 0 && gap < 0.2 && !look.fresh ? 1 : 0); lastTime = look.time;
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (look.table && look.table !== shownTable) {
@@ -156,6 +162,21 @@ export function drawCaption(ctx, caption, time, { style, place = 0, scale = 1 })
       draw(); x += rtl ? -p.w : p.w;
     });
   });
+}
+// The title at the start, on top of what is already drawn. seen = 0 to 1.
+export function drawTitle(ctx, title, seen) {
+  const { width: w, height: h } = ctx.canvas, most = w * 0.84, font = (size) => `800 ${Math.round(size)}px system-ui, "Segoe UI", "Noto Sans", Arial, sans-serif`;
+  let size = Math.min(w, h) * 0.13, rows;
+  // Smaller until it fits in three rows.
+  for (;; size *= 0.9) {
+    ctx.font = font(size); rows = [''];
+    for (const word of title.trim().split(/\s+/)) if (rows.at(-1) && ctx.measureText(rows.at(-1) + ' ' + word).width > most) rows.push(word); else rows[rows.length - 1] += (rows.at(-1) && ' ') + word;
+    if ((rows.length <= 3 && rows.every((r) => ctx.measureText(r).width <= most)) || size < 12) break;
+  }
+  ctx.save(); ctx.globalAlpha = seen; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'inherit';
+  ctx.shadowColor = 'rgba(0,0,0,.75)'; ctx.shadowBlur = size * 0.35; ctx.fillStyle = '#fff';
+  rows.forEach((row, i) => { const y = h * 0.42 + (i - (rows.length - 1) / 2) * size * 1.15; ctx.fillText(row, w / 2, y); ctx.fillText(row, w / 2, y); });
+  ctx.restore();
 }
 // Changes when the picture of the caption has to be drawn again.
 export const captionKey = (caption, time, style) => (style === 'bold' ? caption.words.findLastIndex((w) => time >= w.from - 0.02) : 0);

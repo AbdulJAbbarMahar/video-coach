@@ -46,5 +46,5 @@ export async function soundKind(x, rate) {
   });
   const parts = tool.classify(x, rate), score = (part, names) => Math.max(0, ...(part.classifications[0]?.categories ?? []).filter((c) => names.includes(c.categoryName)).map((c) => c.score));
   const speech = parts.map((p) => score(p, ['Speech', 'Narration, monologue', 'Conversation', 'Male speech, man speaking', 'Female speech, woman speaking', 'Child speech, kid speaking'])), music = parts.map((p) => score(p, ['Music', 'Singing', 'Song', 'Musical instrument', 'Choir', 'Guitar', 'Piano', 'Drum']));
-  return { speech: speech.filter((v) => v > 0.3).length / Math.max(1, parts.length), music: music.filter((v, i) => v > 0.3 && v > speech[i] * 0.6).length / Math.max(1, parts.length), parts: parts.length };
+  return { speech: speech.filter((v) => v > 0.3).length / Math.max(1, parts.length), music: music.filter((v, i) => v > 0.3 && v > speech[i] * 0.6).length / Math.max(1, parts.length), parts: parts.length, talk: speech.map((v) => v > 0.3) };
 }

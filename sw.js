@@ -1,7 +1,7 @@
 // Runs between the page and the network. It keeps the app usable without internet, and adds two headers that let
 // the browser use several processor cores for the AI (GitHub Pages cannot send them itself).
 const STORE = 'video-coach-app-1', LIBRARY = 'https://cdn.jsdelivr.net/';
-const FILES = ['./', 'app.mjs', 'motion.mjs', 'sound.mjs', 'captions.mjs', 'picture.mjs', 'voice.mjs', 'see.mjs', 'coach.js', 'autopilot.js', 'expert.js', 'scenes.json', 'expert.bin', 'manifest.webmanifest', 'icon.svg'];
+const FILES = ['./', 'app.mjs', 'motion.mjs', 'sound.mjs', 'captions.mjs', 'picture.mjs', 'voice.mjs', 'see.mjs', 'join.mjs', 'coach.js', 'autopilot.js', 'expert.js', 'scenes.json', 'expert.bin', 'manifest.webmanifest', 'icon.svg'];
 
 self.oninstall = (e) => { self.skipWaiting(); e.waitUntil(caches.open(STORE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))); };
 self.onactivate = (e) => e.waitUntil(Promise.all([
